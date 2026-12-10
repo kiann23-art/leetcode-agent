@@ -33,7 +33,8 @@ dataset yourself; the scripts read it from your copy at run time.
   and the grader output; any count other than 0 fails the run (exit code 4) and the answer is not stored.
 - The scripts never print the key or write it to a file.
 - Before every run the scripts check that the dataset is at commit 182cd19f with no local changes.
-- There are no retries: each run is tried once, and a batch never re-runs a puzzle.
+- There are no automatic retries: a batch never runs a puzzle twice. `--resume` (below) runs a puzzle again only
+  if its last record is RUN_ERROR or INTERRUPTED, and never after KEY_CHECK_FAILED.
 - Run files are kept outside the repository, because they can contain puzzle text and model output.
 
 ## Requirements
@@ -109,15 +110,34 @@ sh agent/run_one.sh --check-only make-array-elements-equal-to-zero
 sh agent/run_one.sh make-array-elements-equal-to-zero
 ```
 
-**Run a batch** of puzzles of one difficulty, one at a time:
+**Run a batch** of puzzles, one at a time:
 
 ```
 sh agent/batch.sh --difficulty Medium --seed 7 --count 5
 ```
 
-It picks puzzles by sorting all task_ids of that difficulty and taking `random.Random(seed).sample(ids, count)`
-(`--exclude TASK_ID` leaves a puzzle out first). It stops early on exit code 4, on two "no answer" runs in a
-row, or on a quota or rate-limit error.
+`--difficulty` takes `Easy`, `Medium`, `Hard` or `all` (`--all` is short for `--difficulty all`). The batch
+sorts the task_ids, leaves out any `--exclude TASK_ID`, and then picks:
+
+- `--order sorted` (default): `random.Random(seed).sample(ids, count)`, or the plain sorted list when the count is
+  every puzzle (the default for `--all`).
+- `--order shuffled`: `random.Random(seed).shuffle(ids)` and the first `count`, so any first part of the list is a
+  random sample.
+
+Other options: `--resume` skips puzzles whose last record in `$LC_RECORDS_DIR/runs.jsonl` is PASS, FAIL,
+NO_ANSWER or GRADER_ERROR and runs again those whose last record is RUN_ERROR or INTERRUPTED; `--max-runs N`
+stops cleanly after N runs and prints how many are left; `--pause N` waits N seconds between runs (default 0);
+`--list-only` prints the picks and stops.
+
+The batch stops on exit code 4 from a run, on two RUN_ERRORs in a row (NO_ANSWER does not count), or when a run
+shows quota or rate-limit lines: at once if they mention a daily limit (`PerDay` or `per day`), otherwise after
+two such runs in a row. After a single short-term rate limit it waits 90 seconds and goes on.
+
+**Summarize the records** (each puzzle counted once, by its latest record; PASS rate with a Wilson 95% interval):
+
+```
+python3.12 -I agent/summarize_records.py "$LC_RECORDS_DIR/runs.jsonl"
+```
 
 **Grade one answer file yourself:**
 
@@ -149,8 +169,9 @@ sh grader/sweep.sh 90
 answer; `RUN_ERROR` means mini-swe-agent or the model call failed.
 
 `grader/grade.sh`: 0 PASS, 1 FAIL, 2 grader error. `grader/sweep.sh`: 0 all PASS, 1 at least one FAIL,
-2 at least one grader error. `agent/batch.sh`: 0 done, 1 bad options or setup, 3 two "no answer" runs in a
-row, 4 a run gave exit code 4, 5 a rate-limit error.
+2 at least one grader error. `agent/batch.sh`: 0 done or stopped by `--max-runs`, 1 bad options or setup,
+3 two RUN_ERRORs in a row, 4 a run gave exit code 4 or a puzzle's last record is KEY_CHECK_FAILED, 5 a daily
+rate limit or rate-limit lines in two runs in a row.
 
 ## Record format
 
@@ -172,6 +193,24 @@ grader's output, cut to 300 characters: for a FAIL it reads `FAIL <task_id>: tim
 `FAIL <task_id>: failed: <error message>`, and that error message comes from the failing code, so it may
 include values the code was working with.
 
+## Baseline run (all 228 puzzles)
+
+A baseline run tries every puzzle once with the current settings. Keep its files apart from any earlier runs:
+
+```
+export LC_RECORDS_DIR="$HOME/.leetcode-agent/baseline/records"
+export LC_RUNS_DIR="$HOME/.leetcode-agent/baseline/runs"
+export LC_BATCH_OUT_DIR="$HOME/.leetcode-agent/baseline/batch-out"
+mkdir -p "$LC_RECORDS_DIR" "$LC_RUNS_DIR" "$LC_BATCH_OUT_DIR"
+sh agent/batch.sh --all --order shuffled --seed 7 --resume --max-runs 80
+```
+
+Run the same command again on later days: `--resume` skips what is already recorded, and `--order shuffled`
+means the puzzles done so far are a random sample of all 228. Each run makes up to 15 model calls, so on a
+free-tier key with a daily request limit, plan the number of runs per day (`--max-runs`) to fit it. If the
+batch stops with exit code 5 and a daily-limit message, run the command again the next day. Check progress at
+any time with `agent/summarize_records.py`.
+
 ## Limitations
 
 - Results so far (`docs/RESULTS.md`) cover 16 distinct puzzles (6 Easy, 5 Medium, 5 Hard). The 15 batch
@@ -180,8 +219,8 @@ include values the code was working with.
   performance rate, and this project makes no claim about how well any model solves LeetCode.
 - One model (`gemini/gemini-3.5-flash-lite`) and one set of limits were used.
 - A PASS means the answer passed the dataset's hidden tests; a few puzzles have very small tests.
-- The quota and rate-limit checks in `agent/batch.sh` are plain text matches that have not been tested
-  against a real quota error.
+- The quota and rate-limit checks in `agent/batch.sh`, including the daily-limit check, are plain text matches
+  that have not been tested against a real quota error.
 - Known problems and their workarounds are listed in `docs/KNOWN_ISSUES.md`.
 
 ## API key and data use

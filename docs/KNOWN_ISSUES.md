@@ -74,6 +74,8 @@ Docker host) is not supported.
 
 ## 8. Rate-limit detection is untested
 
-`agent/batch.sh` stops when a run's output contains a quota or rate-limit line. The patterns it looks for
+`agent/batch.sh` waits or stops when a run's output contains a quota or rate-limit line. The patterns it looks for
 have not yet been checked against a real quota error, so an error worded differently would show up as
-RUN_ERROR instead (two "no answer" runs in a row also stop the batch).
+RUN_ERROR instead (two RUN_ERRORs in a row also stop the batch). The daily-limit check (`PerDay` or `per day`
+in those lines) is untested in the same way: a daily limit it misses is treated as a short-term limit, and the
+batch stops after the next rate-limited run.

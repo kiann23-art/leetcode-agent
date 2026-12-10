@@ -79,9 +79,9 @@ No run showed a rate-limit error, and the API key was found 0 times in every rec
 The same picks should come from:
 
 ```
-sh agent/batch.sh --difficulty Easy --exclude smallest-number-with-all-set-bits
-sh agent/batch.sh --difficulty Medium
-sh agent/batch.sh --difficulty Hard
+sh agent/batch.sh --difficulty Easy --exclude smallest-number-with-all-set-bits --pause 10
+sh agent/batch.sh --difficulty Medium --pause 10
+sh agent/batch.sh --difficulty Hard --pause 10
 ```
 
 ## What these results do not show
