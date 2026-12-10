@@ -1,7 +1,7 @@
 # leetcode-agent
 
-A small, careful harness that lets a language-model agent solve one LeetCode-style puzzle at a time, grades
-the answer against the puzzle's hidden tests inside a locked Docker container, and keeps a record of every run.
+A small harness that runs a language-model agent on one LeetCode-style puzzle at a time, grades the answer
+against the puzzle's hidden tests inside a locked Docker container, and records every run.
 
 It uses the [LeetCodeDataset](https://github.com/newfacade/LeetCodeDataset) test split (v0.3.1, 228 puzzles),
 the [mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent) agent, and Google's Gemini models through
@@ -24,18 +24,17 @@ dataset yourself; the scripts read it from your copy at run time.
 
 ## Safety model
 
-- **Every piece of puzzle or answer code runs only inside the locked box.** The box is a Docker container
-  started with: read-only file system (only `/tmp` is writable), all Linux capabilities dropped,
-  no privilege escalation, no network, 512 MB of memory, at most 100 processes. The same flags are used for the
-  agent's commands (`agent/mini-docker.yaml`) and for grading (`box/run.sh`).
-- **The API key reaches one program only.** `agent/run_one.sh` reads the key once, removes the variable from
+- Puzzle and answer code runs only inside the locked box, a Docker container started with: read-only file
+  system (only `/tmp` is writable), all Linux capabilities dropped, no privilege escalation, no network,
+  512 MB of memory, at most 100 processes. The same flags are used for the agent's commands (`agent/mini-docker.yaml`) and for grading (`box/run.sh`).
+- Only one program gets the API key. `agent/run_one.sh` reads the key once, removes the variable from
   its own environment, and hands the key only to the mini-swe-agent process. Nothing is forwarded into the box.
   After each run the script counts how often the key appears in the agent's output, the trajectory, the answer
   and the grader output; any count other than 0 fails the run (exit code 4) and the answer is not stored.
-- **The key is never printed** and never written to a file by these scripts.
-- **The dataset is checked before every run:** it must be at commit 182cd19f with no local changes.
-- **No retries.** Each run is tried once; a batch never re-runs a puzzle.
-- **Run files stay outside the repository** (they can contain puzzle text and model output).
+- The scripts never print the key or write it to a file.
+- Before every run the scripts check that the dataset is at commit 182cd19f with no local changes.
+- There are no retries: each run is tried once, and a batch never re-runs a puzzle.
+- Run files are kept outside the repository, because they can contain puzzle text and model output.
 
 ## Requirements
 
@@ -196,12 +195,12 @@ Google's products). Read Google's current Gemini API terms before using a key wi
 This project's own code is released under the MIT License (see `LICENSE`). It does not include code from the
 projects below; they are downloaded or installed separately.
 
-- **LeetCodeDataset** by newfacade, MIT License. Used at run time from your own copy (commit 182cd19f),
+- LeetCodeDataset by newfacade, MIT License. Used at run time from your own copy (commit 182cd19f),
   including its unmodified `eval_lcd/execution.py` for grading. The problem statements themselves come from
   LeetCode; this repository includes none of them.
-- **mini-swe-agent** by Kilian A. Lieret and Carlos E. Jimenez, MIT License (version 2.4.6).
-- **LiteLLM** by BerriAI, MIT License for the open-source package (version 1.92.2); its `enterprise/` folder
+- mini-swe-agent by Kilian A. Lieret and Carlos E. Jimenez, MIT License (version 2.4.6).
+- LiteLLM by BerriAI, MIT License for the open-source package (version 1.92.2); its `enterprise/` folder
   has a separate license and is not used here.
-- **sortedcontainers** by Grant Jenks, Apache License 2.0 (version 2.4.0), installed in the box image because
+- sortedcontainers by Grant Jenks, Apache License 2.0 (version 2.4.0), installed in the box image because
   some puzzles use it.
 - The box image is based on the official `python:3.12-slim` Docker image.
