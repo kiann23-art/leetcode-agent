@@ -237,7 +237,8 @@ sort "$D/rate_limit_cleared.txt" 2>/dev/null | uniq -c > /tmp/rate-cleared-count
 diff /tmp/rate-limited-counts.txt /tmp/rate-cleared-counts.txt && echo "no puzzle is still rate-limited"
 ```
 
-Any line `diff` prints is a puzzle that still needs a run. The same answer comes from the batch itself:
+Only the lines `diff` prints that name a task_id matter: each one is a puzzle that still needs a run. Its
+position lines (such as `1d0`) can be ignored. The same answer comes from the batch itself:
 `sh agent/batch.sh --all --order shuffled --seed 7 --resume --list-only` marks such puzzles
 `(run again: rate-limited)`.
 
