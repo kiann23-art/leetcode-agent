@@ -10,9 +10,11 @@
 # --resume reads $LC_RECORDS_DIR/runs.jsonl (the latest record of each puzzle counts): it skips puzzles whose
 #   last outcome is PASS, FAIL, NO_ANSWER or GRADER_ERROR and runs again those whose last outcome is RUN_ERROR
 #   or INTERRUPTED. A last outcome of KEY_CHECK_FAILED stops the batch before anything runs.
+#   A puzzle whose latest run in this output folder showed rate-limit lines (listed in OUT/rate_limited.txt and
+#   not yet cleared in OUT/rate_limit_cleared.txt) is run again whatever its last outcome.
 # Stops the batch on:
 #   - exit code 4 from a run (pre-check, key check or interruption);
-#   - two RUN_ERRORs in a row (NO_ANSWER does not count);
+#   - two RUN_ERRORs in a row (NO_ANSWER does not count), or two runs in a row that wrote no record;
 #   - a quota or rate-limit line in a run's output or mini.out (only counts of such lines are printed):
 #     a daily limit ("PerDay" or "per day" in those lines) stops at once; otherwise the batch waits
 #     LC_RATE_WAIT seconds (default 90) and goes on, and two runs in a row with such lines stop it.
@@ -31,7 +33,8 @@
 #               (with "-shuffled" added for --order shuffled)
 #   --list-only print the picked task_ids (and, with --resume, what would be skipped) and stop:
 #               no key, no agent, no output folder
-# Exit codes: 0 done, or stopped by --max-runs; 1 bad options or setup; 3 two RUN_ERRORs in a row;
+# Exit codes: 0 done, or stopped by --max-runs; 1 bad options or setup;
+#             3 two RUN_ERRORs in a row, or two runs in a row without a record;
 #             4 a run gave exit code 4, or a puzzle's last record is KEY_CHECK_FAILED;
 #             5 a daily rate limit, or rate-limit lines in two runs in a row.
 # Settings: see lib/settings.sh (LC_DATASET_DIR is required). For tests only: LC_RUNNER replaces
@@ -162,15 +165,28 @@ for task_id in picked:
 EOF
 ) || { echo "batch stopped: could not pick puzzles (see the line above)"; exit 1; }
 
-PUZZLES=$(printf '%s\n' "$PLAN" | awk '{print $1}')
-TO_RUN=$(printf '%s\n' "$PLAN" | awk '$2 == "run" {print $1}')
 N_PICKED=$(printf '%s\n' "$PLAN" | awk 'NF {n++} END {print n + 0}')
-N_TO_RUN=$(printf '%s\n' "$PLAN" | awk '$2 == "run" {n++} END {print n + 0}')
-N_SKIP=$(printf '%s\n' "$PLAN" | awk '$2 == "skip" {n++} END {print n + 0}')
 [ "$COUNT" != every ] || COUNT=$N_PICKED
 ORDER_NOTE=""
 [ "$ORDER" = sorted ] || ORDER_NOTE=", order $ORDER"
 [ -n "$OUT" ] || { OUT="$LC_BATCH_OUT_DIR/$DIFFICULTY-seed$SEED-count$COUNT"; [ "$ORDER" = sorted ] || OUT="$OUT-$ORDER"; }
+# Rate-limited runs: each one appends its task_id to RATE_FILE. A puzzle counts as still rate-limited while it
+# appears there more often than in CLEARED_FILE, which gets a line when a later run of it shows no rate limit
+# and writes a record. With --resume such a puzzle is run again whatever its last outcome (except
+# KEY_CHECK_FAILED). Both files are only appended to; records are never changed.
+RATE_FILE="$OUT/rate_limited.txt"
+CLEARED_FILE="$OUT/rate_limit_cleared.txt"
+id_count() { if [ -f "$2" ]; then grep -cxF -- "$1" "$2"; else echo 0; fi; }
+if [ "$RESUME" = yes ] && [ -f "$RATE_FILE" ]; then
+  PLAN=$(printf '%s\n' "$PLAN" | awk -v rl="$RATE_FILE" -v ok="$CLEARED_FILE" '
+    BEGIN { while ((getline l < rl) > 0) if (l != "") r[l]++
+            while ((getline l < ok) > 0) if (l != "") c[l]++ }
+    { if ($2 != "stop" && r[$1] > c[$1]) { $2 = "run"; $3 = "rate-limited" } print }')
+fi
+PUZZLES=$(printf '%s\n' "$PLAN" | awk '{print $1}')
+TO_RUN=$(printf '%s\n' "$PLAN" | awk '$2 == "run" {print $1}')
+N_TO_RUN=$(printf '%s\n' "$PLAN" | awk '$2 == "run" {n++} END {print n + 0}')
+N_SKIP=$(printf '%s\n' "$PLAN" | awk '$2 == "skip" {n++} END {print n + 0}')
 
 echo "picked ($DIFFICULTY, seed $SEED, count $COUNT$ORDER_NOTE${EXCLUDES:+, excluding$EXCLUDES}):"
 if [ "$RESUME" = no ]; then
@@ -179,6 +195,7 @@ else
   printf '%s\n' "$PLAN" | awk '{
     if ($2 == "skip") note = "  (skip: last outcome " $3 ")"
     else if ($2 == "stop") note = "  (last outcome " $3 ")"
+    else if ($3 == "rate-limited") note = "  (run again: rate-limited)"
     else if ($3 != "-") note = "  (run again: last outcome " $3 ")"
     else note = ""
     print "  " $1 note }'
@@ -206,6 +223,7 @@ RUNS=0
 LEFT=$N_TO_RUN
 PREV_RUN_ERROR=no
 PREV_RATE=no
+PREV_NO_RECORD=no
 for id in $TO_RUN; do
   if [ -n "$MAX_RUNS" ] && [ "$RUNS" -ge "$MAX_RUNS" ]; then
     echo "batch paused: --max-runs $MAX_RUNS reached; $LEFT puzzle(s) left. Run again with --resume to go on."
@@ -235,6 +253,7 @@ for id in $TO_RUN; do
     DAILY=$((DAILY + d))
   done
   echo "$id | exit $RC | outcome ${OUTCOME:-(none)} | ${GRADE:-grade: (none)} | ${MINI:-mini exit code: (none)} | ${SECS:-seconds taken (mini): (none)} | rate-limit lines: $RATE"
+  [ "$RATE" -eq 0 ] || echo "$id" >> "$RATE_FILE"
   if [ "$RC" -eq 4 ]; then
     echo "batch stopped: $id gave exit code 4 (pre-check, key check or interruption). See $OUTFILE"
     exit 4
@@ -249,8 +268,9 @@ for id in $TO_RUN; do
       exit 5
     fi
     PREV_RATE=yes
-    # A rate-limited run is explained by the limit, so it does not count toward the RUN_ERROR stop.
+    # A rate-limited run is explained by the limit, so it does not count toward the RUN_ERROR or no-record stops.
     PREV_RUN_ERROR=no
+    PREV_NO_RECORD=no
     if [ "$LEFT" -gt 0 ]; then
       echo "short-term rate limit: waiting $RATE_WAIT s, then going on ($id will be run again by --resume)"
       sleep "$RATE_WAIT"
@@ -258,6 +278,19 @@ for id in $TO_RUN; do
     continue
   fi
   PREV_RATE=no
+  if [ -z "$OUTCOME" ]; then
+    if [ "$PREV_NO_RECORD" = yes ]; then
+      echo "batch stopped: two runs in a row wrote no record (see $OUTFILE); $LEFT puzzle(s) not started"
+      exit 3
+    fi
+    PREV_NO_RECORD=yes
+  else
+    PREV_NO_RECORD=no
+    # A recorded run without rate-limit lines clears an earlier rate limit of this puzzle.
+    n_rl=$(id_count "$id" "$RATE_FILE")
+    n_ok=$(id_count "$id" "$CLEARED_FILE")
+    while [ "$n_ok" -lt "$n_rl" ]; do echo "$id" >> "$CLEARED_FILE"; n_ok=$((n_ok + 1)); done
+  fi
   if [ "$RC" -eq 3 ] && [ "$OUTCOME" != NO_ANSWER ]; then
     # Exit 3 without a NO_ANSWER record is treated as RUN_ERROR.
     if [ "$PREV_RUN_ERROR" = yes ]; then
@@ -269,4 +302,4 @@ for id in $TO_RUN; do
     PREV_RUN_ERROR=no
   fi
 done
-echo "batch finished: $RUNS run(s) in this batch; every picked puzzle was started (those recorded as RUN_ERROR or INTERRUPTED are run again by --resume)"
+echo "batch finished: $RUNS run(s) in this batch; every picked puzzle was started (those recorded as RUN_ERROR or INTERRUPTED, or rate-limited, are run again by --resume)"
