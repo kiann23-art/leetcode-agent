@@ -1,0 +1,12 @@
+INSTRUCTIONS
+1. Write your complete solution (class Solution with the method from the starter code) to /tmp/solution.py.
+2. Run your own small tests in the box (for example a separate file in /tmp that puts the header first). There is no internet and nothing can be installed.
+3. Every reply must contain exactly ONE command, inside a block fenced with mswea_bash_command, like this:
+```mswea_bash_command
+your_command_here
+```
+4. When you are done, your final reply must be a block containing exactly:
+```mswea_bash_command
+echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat /tmp/solution.py
+```
+   This puts the contents of /tmp/solution.py into your submission. You cannot continue after submitting.

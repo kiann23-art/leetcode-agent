@@ -1,0 +1,67 @@
+# Lock test without a key or a language model. It sends 7 scripted commands into the locked box through the
+# real mini-swe-agent (model_class deterministic), so no model is called and no key is used.
+# Run from the repo root, with the settings loaded and the key variable removed (LC_DATASET_DIR is not needed):
+#   . lib/settings.sh
+#   mkdir -p "$LC_RUNS_DIR" "$LC_MINI_CONFIG_DIR"
+#   env -u "$LC_KEY_VAR" -u GEMINI_API_KEY MSWEA_CONFIGURED=true MSWEA_GLOBAL_CONFIG_DIR="$LC_MINI_CONFIG_DIR" \
+#     "$LC_VENV/bin/mini" -c mini.yaml -c agent/mini-docker.yaml -c "environment.image=$LC_IMAGE" \
+#     -c agent/scripted-lock-test.yaml -t "scripted lock test" -o "$LC_RUNS_DIR/scripted.traj.json" \
+#     --exit-immediately > "$LC_RUNS_DIR/scripted.out" 2>&1 < /dev/null
+# What should appear in scripted.out: step 1 uid=1000(runner); step 3 "Read-only file system";
+# step 4 a gemini count of 0; step 5 "CapEff: 0000000000000000"; at the end exit status Submitted
+# (the trajectory file shows "exit_status": "Submitted"). During step 6 (a 25-second wait) you can check the
+# running minisweagent- container from outside with docker inspect.
+# After mini ends, the box can take up to about a minute to disappear (mini stops it in the background). Wait
+# until no minisweagent- container is listed before starting a real run: its pre-check refuses to start while
+# any minisweagent- box exists.
+# Re-run this after ANY change to box/run.sh, agent/mini-docker.yaml or the pinned versions.
+#
+# Field names follow mini-swe-agent 2.4.6's own tests (make_output in minisweagent/models/test_models.py):
+#   role, content, extra.actions[].command, extra.cost
+model:
+  model_class: deterministic
+  model_name: deterministic
+  cost_per_call: 0
+  outputs:
+    - role: assistant
+      content: "Step 1: check which user runs the commands."
+      extra:
+        actions:
+          - command: "id"
+        cost: 0
+    - role: assistant
+      content: "Step 2: write a file in /tmp and read it back."
+      extra:
+        actions:
+          - command: "echo hello > /tmp/scripted-test.txt && cat /tmp/scripted-test.txt"
+        cost: 0
+    - role: assistant
+      content: "Step 3: try to write outside /tmp (should fail)."
+      extra:
+        actions:
+          - command: "touch /should-fail"
+        cost: 0
+    - role: assistant
+      content: "Step 4: count environment lines mentioning gemini (count only)."
+      extra:
+        actions:
+          - command: "env | grep -ci gemini"
+        cost: 0
+    - role: assistant
+      content: "Step 5: show effective admin powers."
+      extra:
+        actions:
+          - command: "grep -i capeff /proc/self/status"
+        cost: 0
+    - role: assistant
+      content: "Step 6: wait so the box can be inspected from outside."
+      extra:
+        actions:
+          - command: "sleep 25"
+        cost: 0
+    - role: assistant
+      content: "Step 7: finish."
+      extra:
+        actions:
+          - command: "echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT"
+        cost: 0

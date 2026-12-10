@@ -1,0 +1,14 @@
+# Saved, working text-based Gemini config. Used with mini_textbased.yaml and agent/mini-docker.yaml.
+# Use after the other two configs: -c mini_textbased.yaml -c agent/mini-docker.yaml -c agent/gemini-textbased.yaml
+# Later files win, so the limits below replace the ones in agent/mini-docker.yaml.
+# This file holds NO key, NO key name and NO forward_env, on purpose.
+# Per-command timeout is not set here: it stays at mini-swe-agent's default of 30 seconds.
+
+model:
+  model_class: litellm_textbased
+  model_name: gemini/gemini-3.5-flash-lite
+  cost_tracking: ignore_errors
+
+agent:
+  step_limit: 15      # stop after 15 model calls
+  cost_limit: 0.50    # stop when LiteLLM's ESTIMATED cost (USD, from its local price list) passes 0.50

@@ -1,0 +1,37 @@
+# Box settings for mini-swe-agent 2.4.6: every command the agent runs goes into a locked Docker container.
+# The flags below must match the plain docker run line in box/run.sh, in the same order.
+# This file holds NO key, NO key name and NO forward_env, on purpose: nothing from the host environment
+# is passed into the container.
+#
+# Used together with one of mini-swe-agent's built-in configs (which hold the prompt templates), e.g.
+#   -c mini_textbased.yaml -c agent/mini-docker.yaml -c agent/gemini-textbased.yaml   (agent/run_one.sh)
+#   -c mini.yaml -c agent/mini-docker.yaml -c agent/scripted-lock-test.yaml            (lock test)
+# Later files win: agent/gemini-textbased.yaml replaces the agent limits below for real runs.
+# agent/run_one.sh also passes -c environment.image=$LC_IMAGE, which replaces the image name below.
+
+environment:
+  environment_class: docker   # never "local": local mode runs commands on the host with all host variables
+  image: lc-box:v1            # default image name; agent/run_one.sh overrides it with LC_IMAGE
+  cwd: /tmp                   # the only writable folder in the box (--read-only plus --tmpfs /tmp)
+  # Same flags, same order, as the docker run line in box/run.sh (plain mode).
+  run_args:
+    - --rm
+    - --read-only
+    - --tmpfs
+    - /tmp
+    - --cap-drop
+    - ALL
+    - --security-opt
+    - no-new-privileges
+    - --network
+    - none
+    - --memory
+    - 512m
+    - --pids-limit
+    - "100"
+
+agent:
+  mode: yolo            # non-confirm mode: runs each command without asking first
+  confirm_exit: false   # do not stop to ask before finishing
+  cost_limit: 0.25      # fallback limit (USD, as LiteLLM estimates it); real runs use agent/gemini-textbased.yaml
+  step_limit: 20        # fallback limit (model calls); real runs use agent/gemini-textbased.yaml

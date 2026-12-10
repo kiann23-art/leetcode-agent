@@ -1,0 +1,14 @@
+# Never save keys or secrets
+.env
+.env.*
+*.key
+*.pem
+secrets/
+# Never save backup zips
+*.zip
+# Never save agent run files (can contain puzzle text and model output)
+*.traj.json
+*.log
+runs/
+trajectories/
+__pycache__/
