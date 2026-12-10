@@ -129,9 +129,24 @@ NO_ANSWER or GRADER_ERROR and runs again those whose last record is RUN_ERROR or
 stops cleanly after N runs and prints how many are left; `--pause N` waits N seconds between runs (default 0);
 `--list-only` prints the picks and stops.
 
-The batch stops on exit code 4 from a run, on two RUN_ERRORs in a row (NO_ANSWER does not count), or when a run
-shows quota or rate-limit lines: at once if they mention a daily limit (`PerDay` or `per day`), otherwise after
-two such runs in a row. After a single short-term rate limit it waits 90 seconds and goes on.
+The batch stops on exit code 4 from a run, on two RUN_ERRORs in a row (NO_ANSWER does not count), on two runs in
+a row that wrote no record (exit code 3), or when a run shows quota or rate-limit lines: at once if they mention a
+daily limit (`PerDay` or `per day`), otherwise after two such runs in a row. After a single short-term rate limit
+it waits 90 seconds and goes on.
+
+**Rate-limited runs are run again by `--resume`.** The batch output folder holds two files that are only ever
+appended to:
+
+- `rate_limited.txt`: the task_id of every run that showed rate-limit lines, one per line.
+- `rate_limit_cleared.txt`: the task_id of a rate-limited puzzle once a later run of it shows no rate-limit lines
+  and writes a record.
+
+A puzzle counts as still rate-limited while its task_id appears more often in `rate_limited.txt` than in
+`rate_limit_cleared.txt`. `--resume` runs such a puzzle again whatever its last outcome (a run cut short by a
+rate limit can still end as PASS, FAIL or NO_ANSWER). Records are never changed. These files are found through
+the output folder, so every resume must use the same `--difficulty`/`--all`, `--seed`, `--count`, `--order` and
+`--exclude` options (and the same `--out`, if one was given): those options decide the default output folder.
+`--max-runs` and `--pause` may change from one day to the next.
 
 **Summarize the records** (each puzzle counted once, by its latest record; PASS rate with a Wilson 95% interval):
 
@@ -170,8 +185,8 @@ answer; `RUN_ERROR` means mini-swe-agent or the model call failed.
 
 `grader/grade.sh`: 0 PASS, 1 FAIL, 2 grader error. `grader/sweep.sh`: 0 all PASS, 1 at least one FAIL,
 2 at least one grader error. `agent/batch.sh`: 0 done or stopped by `--max-runs`, 1 bad options or setup,
-3 two RUN_ERRORs in a row, 4 a run gave exit code 4 or a puzzle's last record is KEY_CHECK_FAILED, 5 a daily
-rate limit or rate-limit lines in two runs in a row.
+3 two RUN_ERRORs in a row or two runs in a row without a record, 4 a run gave exit code 4 or a puzzle's last
+record is KEY_CHECK_FAILED, 5 a daily rate limit or rate-limit lines in two runs in a row.
 
 ## Record format
 
@@ -210,6 +225,21 @@ means the puzzles done so far are a random sample of all 228. Each run makes up 
 free-tier key with a daily request limit, plan the number of runs per day (`--max-runs`) to fit it. If the
 batch stops with exit code 5 and a daily-limit message, run the command again the next day. Check progress at
 any time with `agent/summarize_records.py`.
+
+At the end of the baseline, check that no puzzle is still rate-limited. The output folder of the command above is
+`$LC_BATCH_OUT_DIR/all-seed7-count228-shuffled`; if it has no `rate_limited.txt`, no run was rate-limited.
+Otherwise compare how often each task_id appears in the two files:
+
+```
+D="$LC_BATCH_OUT_DIR/all-seed7-count228-shuffled"
+sort "$D/rate_limited.txt" | uniq -c > /tmp/rate-limited-counts.txt
+sort "$D/rate_limit_cleared.txt" 2>/dev/null | uniq -c > /tmp/rate-cleared-counts.txt
+diff /tmp/rate-limited-counts.txt /tmp/rate-cleared-counts.txt && echo "no puzzle is still rate-limited"
+```
+
+Any line `diff` prints is a puzzle that still needs a run. The same answer comes from the batch itself:
+`sh agent/batch.sh --all --order shuffled --seed 7 --resume --list-only` marks such puzzles
+`(run again: rate-limited)`.
 
 ## Limitations
 
